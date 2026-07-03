@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "ades"
+name = "ades-rs"
 version = "0.1.0"
 dependencies = [
  "base64ct",
@@ -335,7 +335,7 @@ dependencies = [
 name = "dss-client"
 version = "0.1.0"
 dependencies = [
- "ades",
+ "ades-rs",
  "base64",
  "serde_json",
  "sha2",
