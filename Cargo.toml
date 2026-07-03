@@ -5,7 +5,7 @@ members = ["crates/ades", "crates/dss-client"]
 [workspace.package]
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/lfern70/eidas-rs"
+repository = "https://github.com/lfern/eidas-rs"
 authors = ["lfern70 <lfern70@gmail.com>"]
 
 [workspace.dependencies]

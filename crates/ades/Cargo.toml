@@ -5,9 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "AdES digital signatures (CAdES, PAdES) for the eIDAS 2.0 ecosystem"
-keywords = ["eidas", "cades", "pades", "digital-signature", "cms"]
+description = "AdES digital signatures (CAdES, PAdES, XAdES, JAdES) for the eIDAS 2.0 ecosystem"
+keywords = ["eidas", "cades", "pades", "xades", "digital-signature"]
 categories = ["cryptography", "encoding"]
+documentation = "https://docs.rs/ades"
 
 [features]
 default = ["cades", "pades", "soft"]
