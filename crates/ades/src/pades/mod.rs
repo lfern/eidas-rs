@@ -9,7 +9,7 @@
 pub mod sign;
 
 /// PAdES B-T and B-LT signing.
-#[cfg(feature = "pades")]
+#[cfg(all(feature = "pades", feature = "tsp"))]
 pub mod sign_t;
 
 pub use sign::sign;
