@@ -1,8 +1,8 @@
 # ades
 
 [![CI](https://github.com/lfern/eidas-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/lfern/eidas-rs/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/ades.svg)](https://crates.io/crates/ades)
-[![docs.rs](https://docs.rs/ades/badge.svg)](https://docs.rs/ades)
+[![crates.io](https://img.shields.io/crates/v/ades-rs.svg)](https://crates.io/crates/ades-rs)
+[![docs.rs](https://docs.rs/ades-rs/badge.svg)](https://docs.rs/ades-rs)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/lfern/eidas-rs)
 
 AdES digital signatures (CAdES, PAdES, XAdES, JAdES) for the eIDAS 2.0 ecosystem, written in pure Rust.
