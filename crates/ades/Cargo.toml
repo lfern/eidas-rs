@@ -9,6 +9,7 @@ description = "AdES digital signatures (CAdES, PAdES, XAdES, JAdES) for the eIDA
 keywords = ["eidas", "cades", "pades", "xades", "digital-signature"]
 categories = ["cryptography", "encoding"]
 documentation = "https://docs.rs/ades"
+readme = "README.md"
 
 [features]
 default = ["cades", "pades", "soft"]
