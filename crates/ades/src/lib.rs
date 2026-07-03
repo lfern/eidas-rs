@@ -64,6 +64,10 @@ pub mod pkcs11;
 #[cfg(feature = "xades")]
 pub mod xades;
 
+/// JAdES (JSON Advanced Electronic Signatures).
+#[cfg(feature = "jades")]
+pub mod jades;
+
 pub use certificate::Certificate;
 pub use digest::DigestAlgorithm;
 pub use error::AdesError;

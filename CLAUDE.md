@@ -97,7 +97,28 @@ Si DSS lo acepta → correcto. Si no → no importa lo que diga nuestro propio v
 - Features: `tsp = ["dep:ureq"]`, `ocsp = ["dep:x509-ocsp", "dep:ureq"]`
 - Validar CAdES: `cargo run -p dss-client -- --no-trust cades cades_bt_test.p7s`
 
-**Siguiente: M5c — XAdES B-LT (revocación OCSP)**
+**M5c: XAdES B-LT ✅**
+- `sign_lt` en `src/xades/sign_t.rs` — B-LT con OCSP; degrada silenciosamente a B-T si el cert no tiene URL OCSP (certs de test autofirmados)
+- `sign-xades-lt` en `dss-client` — valida contra DSS (resultado: XAdES-BASELINE-T con certs de test)
+- Test: `cargo test --features "cades,pades,soft,tsp,ocsp,xades" --test xades_blt -- --ignored`
+
+**M6: JAdES ✅ (B-B ✅, B-T ✅, B-LT ✅)**
+- `src/jades/sign.rs` — JAdES B-B: JWS JSON Serialization (general form, `signatures` array)
+- `src/jades/sign_t.rs` — `sign_t` (B-T), `sign_lt` (B-LT)
+- Feature: `jades = ["dep:base64ct"]` — sin deps nuevas
+- Formato protegido: `alg`, `cty`, `iat` (int Unix), `typ:"jose+json"`, `x5c`, `x5t#o` (SHA-512)
+- Unprotected header: `etsiU: []` para B-B; `etsiU: [base64url(sigTst_json)]` para B-T
+- Encoding doble: elemento etsiU = `base64url(JSON_string)`; `val` interno = `standard_base64(DER)`
+- Imprint para sigTst: SHA-256 del **string base64url** de la firma (no bytes raw) — requisito DSS
+- B-LT: `etsiU → [sigTst, rVals → ocspVals]`; degrada a B-T si cert sin URL OCSP
+- DSS valida B-B como `JAdES-BASELINE-B / TOTAL_PASSED`
+- DSS valida B-T como `JAdES-BASELINE-T / TOTAL_PASSED` (sin warnings)
+- Validar B-B: `cargo run -p dss-client -- --no-trust sign-jades-bb`
+- Validar B-T: `cargo run -p dss-client -- --no-trust sign-jades-t`
+- Tests: `cargo test --features "soft,jades" --test jades_bb`
+- Tests (ignored): `cargo test --features "soft,jades,tsp" --test jades_bt -- --ignored`
+
+**Siguiente: M7 — publicación crates.io / CI**
 
 ## Roadmap
 
@@ -108,7 +129,8 @@ Si DSS lo acepta → correcto. Si no → no importa lo que diga nuestro propio v
 | M2 | PAdES B-B validado por DSS | ✅ |
 | M3 | Niveles T, LT (TSP/OCSP) | ✅ |
 | M4 | Backend PKCS#11 (DNIe/HSM) | ✅ |
-| M5 | XAdES | 🔄 (B-B ✅, B-T ✅) |
+| M5 | XAdES | ✅ (B-B ✅, B-T ✅, B-LT ✅) |
+| M6 | JAdES | ✅ (B-B ✅, B-T ✅, B-LT ✅) |
 
 ## Lo que NO hacer ahora
 

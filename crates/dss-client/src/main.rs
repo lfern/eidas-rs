@@ -32,7 +32,13 @@
 //!
 //! Sale con código 0 si DSS responde TOTAL_PASSED, con código 1 en cualquier otro caso.
 
-use ades::{cades, pades, pkcs11::Pkcs11Signer, signer::SoftSigner, tsp::TspClient, xades};
+use ades::{
+    cades, jades, pades,
+    pkcs11::Pkcs11Signer,
+    signer::{Signer, SoftSigner},
+    tsp::TspClient,
+    xades,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::{env, fs, path::Path, process};
@@ -121,6 +127,17 @@ impl DssClient {
 
     /// Valida una firma XAdES (XML con firma embebida).
     fn validate_xades(&self, sig: &[u8], sig_name: &str) -> Result<ValidationResult, String> {
+        let body = serde_json::json!({
+            "signedDocument": remote_document(sig, sig_name),
+            "policy": self.policy_field(),
+            "tokenExtractionStrategy": "NONE"
+        });
+
+        self.post_validate(body)
+    }
+
+    /// Valida una firma JAdES (JSON con firma embebida).
+    fn validate_jades(&self, sig: &[u8], sig_name: &str) -> Result<ValidationResult, String> {
         let body = serde_json::json!({
             "signedDocument": remote_document(sig, sig_name),
             "policy": self.policy_field(),
@@ -252,6 +269,9 @@ fn usage(prog: &str) {
     eprintln!("  {prog} [--no-trust] sign-xades-bb [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-xades-t [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-xades-lt [original.txt]");
+    eprintln!("  {prog} [--no-trust] sign-jades-bb [original.txt]");
+    eprintln!("  {prog} [--no-trust] sign-jades-t [original.txt]");
+    eprintln!("  {prog} [--no-trust] sign-jades-lt [original.txt]");
     eprintln!();
     eprintln!("  --no-trust  ignora cadena de confianza (para certs de test/autofirmados)");
     eprintln!();
@@ -626,6 +646,184 @@ fn main() {
             eprintln!("[sign-xades-lt] {} bytes — enviando a DSS…", signed.len());
 
             client.validate_xades(&signed, "signed.xml")
+        }
+        "sign-jades-bb" => {
+            let data: Vec<u8> = match positional.get(1) {
+                Some(path) => fs::read(path).unwrap_or_else(|e| {
+                    eprintln!("No se puede leer {path}: {e}");
+                    process::exit(1);
+                }),
+                None => b"hello world jades-bb".to_vec(),
+            };
+
+            eprintln!("[sign-jades-bb] generando clave RSA 2048…");
+            let signer = SoftSigner::generate(2048).unwrap_or_else(|e| {
+                eprintln!("Error generando clave: {e}");
+                process::exit(1);
+            });
+
+            eprintln!("[sign-jades-bb] firmando…");
+            let signed = jades::sign(&data, &signer).unwrap_or_else(|e| {
+                eprintln!("Error firmando: {e}");
+                process::exit(1);
+            });
+            eprintln!("[sign-jades-bb] {} bytes — enviando a DSS…", signed.len());
+
+            client.validate_jades(&signed, "signed.json")
+        }
+        "sign-jades-t" => {
+            let data: Vec<u8> = match positional.get(1) {
+                Some(path) => fs::read(path).unwrap_or_else(|e| {
+                    eprintln!("No se puede leer {path}: {e}");
+                    process::exit(1);
+                }),
+                None => b"hello world jades-t".to_vec(),
+            };
+
+            eprintln!("[sign-jades-t] generando clave RSA 2048…");
+            let signer = SoftSigner::generate(2048).unwrap_or_else(|e| {
+                eprintln!("Error generando clave: {e}");
+                process::exit(1);
+            });
+            let tsa = TspClient::new(FREETSA_URL);
+
+            eprintln!("[sign-jades-t] firmando + timestamp FreeTSA…");
+            let signed = jades::sign_t(&data, &signer, &tsa).unwrap_or_else(|e| {
+                eprintln!("Error firmando: {e}");
+                process::exit(1);
+            });
+            eprintln!("[sign-jades-t] {} bytes — enviando a DSS…", signed.len());
+
+            client.validate_jades(&signed, "signed.json")
+        }
+        "sign-jades-lt" => {
+            let data: Vec<u8> = match positional.get(1) {
+                Some(path) => fs::read(path).unwrap_or_else(|e| {
+                    eprintln!("No se puede leer {path}: {e}");
+                    process::exit(1);
+                }),
+                None => b"hello world jades-lt".to_vec(),
+            };
+
+            eprintln!("[sign-jades-lt] generando clave RSA 2048…");
+            let signer = SoftSigner::generate(2048).unwrap_or_else(|e| {
+                eprintln!("Error generando clave: {e}");
+                process::exit(1);
+            });
+            let tsa = TspClient::new(FREETSA_URL);
+            let ocsp = ades::ocsp::OcspClient::new();
+
+            eprintln!("[sign-jades-lt] firmando + timestamp + OCSP…");
+            let signed = jades::sign_lt(&data, &signer, &tsa, &ocsp).unwrap_or_else(|e| {
+                eprintln!("Error firmando: {e}");
+                process::exit(1);
+            });
+            eprintln!("[sign-jades-lt] {} bytes — enviando a DSS…", signed.len());
+
+            client.validate_jades(&signed, "signed.json")
+        }
+        "debug-jades-reference" => {
+            // Obtiene una firma JAdES-BASELINE-B de referencia desde la API de DSS
+            // para comparar el formato con nuestra implementación.
+            let data = b"hello world jades reference";
+            let signer = SoftSigner::generate(2048).unwrap_or_else(|e| {
+                eprintln!("Error generando clave: {e}");
+                process::exit(1);
+            });
+
+            let cert_b64 = STANDARD.encode(signer.certificate().to_der());
+            let data_b64 = STANDARD.encode(data);
+
+            // Paso 1: getDataToSign
+            let params = serde_json::json!({
+                "signatureLevel": "JAdES_BASELINE_B",
+                "signaturePackaging": "ENVELOPING",
+                "encryptionAlgorithm": "RSA",
+                "digestAlgorithm": "SHA256",
+                "jwsSerializationType": "JSON_SERIALIZATION",
+                "signingCertificate": {"encodedCertificate": cert_b64},
+                "certificateChain": [],
+                "generateTBSWithoutCertificate": false
+            });
+            let body = serde_json::json!({
+                "toSignDocument": {"bytes": data_b64, "name": "test.txt", "digestAlgorithm": null},
+                "parameters": params
+            });
+
+            let gds_url = format!("{DSS_BASE_URL}/signature/one-document/getDataToSign");
+            let gds_raw = ureq::post(&gds_url)
+                .set("Content-Type", "application/json")
+                .send_json(body.clone());
+            let gds_resp: Value = match gds_raw {
+                Ok(r) => r.into_json().unwrap_or_else(|e| {
+                    eprintln!("getDataToSign parse error: {e}");
+                    process::exit(1);
+                }),
+                Err(ureq::Error::Status(code, r)) => {
+                    let body = r.into_string().unwrap_or_default();
+                    eprintln!("getDataToSign HTTP {code}: {body}");
+                    process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("getDataToSign error: {e}");
+                    process::exit(1);
+                }
+            };
+
+            let tbs_b64 = gds_resp["bytes"].as_str().unwrap_or_else(|| {
+                eprintln!("No bytes in getDataToSign response: {gds_resp}");
+                process::exit(1);
+            });
+            let tbs = STANDARD.decode(tbs_b64).expect("base64 decode failed");
+            eprintln!(
+                "[debug-jades] TBS ({} bytes): {}",
+                tbs.len(),
+                String::from_utf8_lossy(&tbs)
+            );
+
+            // Paso 2: firmar localmente
+            use sha2::Digest as _;
+            let digest = sha2::Sha256::digest(&tbs);
+            let sig_bytes = signer.sign_digest(&digest).expect("sign failed");
+            let sig_b64 = STANDARD.encode(&sig_bytes);
+
+            // Paso 3: signDocument
+            let sign_body = serde_json::json!({
+                "toSignDocument": {"bytes": data_b64, "name": "test.txt", "digestAlgorithm": null},
+                "parameters": params,
+                "signatureValue": {"algorithm": "RSA_SHA256", "value": sig_b64}
+            });
+            let sd_url = format!("{DSS_BASE_URL}/signature/one-document/signDocument");
+            let sd_resp: Value = ureq::post(&sd_url)
+                .set("Content-Type", "application/json")
+                .send_json(sign_body)
+                .unwrap_or_else(|e| {
+                    eprintln!("signDocument error: {e}");
+                    process::exit(1);
+                })
+                .into_json()
+                .unwrap_or_else(|e| {
+                    eprintln!("signDocument parse error: {e}");
+                    process::exit(1);
+                });
+
+            let doc_b64 = sd_resp["bytes"].as_str().unwrap_or_else(|| {
+                eprintln!("No bytes in signDocument response: {sd_resp}");
+                process::exit(1);
+            });
+            let doc_bytes = STANDARD.decode(doc_b64).expect("base64 decode failed");
+            eprintln!("[debug-jades] signed doc ({} bytes):", doc_bytes.len());
+            eprintln!("{}", String::from_utf8_lossy(&doc_bytes));
+
+            // Guardar para inspección
+            let tmp = std::env::temp_dir();
+            std::fs::write(tmp.join("jades_reference.json"), &doc_bytes).expect("write failed");
+            eprintln!(
+                "[debug-jades] guardado en {}",
+                tmp.join("jades_reference.json").display()
+            );
+
+            client.validate_jades(&doc_bytes, "signed.json")
         }
         cmd => {
             eprintln!("Comando desconocido: '{cmd}'");

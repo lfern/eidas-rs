@@ -19,6 +19,7 @@ pkcs11 = ["dep:cryptoki"]
 wasm = ["dep:wasm-bindgen"]
 ocsp = ["dep:x509-ocsp", "dep:ureq"]
 xades = ["dep:base64ct"]
+jades = ["dep:base64ct"]
 
 [dependencies]
 # RustCrypto

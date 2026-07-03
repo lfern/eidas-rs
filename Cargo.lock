@@ -338,6 +338,7 @@ dependencies = [
  "ades",
  "base64",
  "serde_json",
+ "sha2",
  "ureq",
 ]
 
