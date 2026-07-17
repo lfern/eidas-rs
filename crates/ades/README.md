@@ -26,7 +26,7 @@ All signature formats are validated by the [EU DSS validator](https://dss.nowina
 
 ```toml
 [dependencies]
-ades = "0.1"
+ades-rs = "0.1"
 ```
 
 ```rust

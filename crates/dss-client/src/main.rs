@@ -15,6 +15,9 @@
 //! # Generar CAdES B-B en memoria y validar contra DSS
 //! dss-client --no-trust sign-cades-bb [original.txt]
 //!
+//! # Generar CAdES B-B con clave EC (ECDSA P-256) en memoria y validar contra DSS
+//! dss-client --no-trust sign-cades-ec-bb [original.txt]
+//!
 //! # Generar PAdES B-B en memoria y validar contra DSS
 //! dss-client --no-trust sign-pades-bb documento.pdf
 //!
@@ -254,6 +257,7 @@ fn usage(prog: &str) {
     eprintln!("  {prog} [--no-trust] cades <firma.p7s> [original.txt]");
     eprintln!("  {prog} [--no-trust] pades <documento.pdf>");
     eprintln!("  {prog} [--no-trust] sign-cades-bb [original.txt]");
+    eprintln!("  {prog} [--no-trust] sign-cades-ec-bb [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-pades-bb <documento.pdf>");
     eprintln!("  {prog} [--no-trust] sign-cades-t [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-pades-t <documento.pdf>");
@@ -367,6 +371,33 @@ fn main() {
                 process::exit(1);
             });
             eprintln!("[sign-cades-bb] {} bytes — enviando a DSS…", signed.len());
+
+            client.validate_cades(&signed, "signed.p7s", Some((&data, "original.bin")))
+        }
+        "sign-cades-ec-bb" => {
+            let data: Vec<u8> = match positional.get(1) {
+                Some(path) => fs::read(path).unwrap_or_else(|e| {
+                    eprintln!("No se puede leer {path}: {e}");
+                    process::exit(1);
+                }),
+                None => b"hello world cades-ec-bb".to_vec(),
+            };
+
+            eprintln!("[sign-cades-ec-bb] generando clave EC P-256…");
+            let signer = SoftSigner::generate_ec().unwrap_or_else(|e| {
+                eprintln!("Error generando clave: {e}");
+                process::exit(1);
+            });
+
+            eprintln!("[sign-cades-ec-bb] firmando…");
+            let signed = cades::sign(&data, &signer).unwrap_or_else(|e| {
+                eprintln!("Error firmando: {e}");
+                process::exit(1);
+            });
+            eprintln!(
+                "[sign-cades-ec-bb] {} bytes — enviando a DSS…",
+                signed.len()
+            );
 
             client.validate_cades(&signed, "signed.p7s", Some((&data, "original.bin")))
         }
