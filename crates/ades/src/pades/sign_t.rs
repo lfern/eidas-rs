@@ -43,6 +43,16 @@ where
 
 /// Produces a PAdES B-LT signature: B-T + embedded revocation data.
 ///
+/// The certificates and OCSP responses go into a Document Security Store
+/// (`/DSS`, ETSI EN 319 142-1 §5.4.2), appended as an incremental update.
+///
+/// `issuer` is the certificate that issued the signing certificate. It is needed
+/// to build the OCSP request and is embedded in the signature.
+///
+/// If the signing certificate has no OCSP URL and `ocsp` has no explicit one
+/// (e.g. self-signed test certs), returns B-T without revocation data. Any
+/// other OCSP failure, including a revoked certificate, is an error.
+///
 /// # Errors
 ///
 /// Returns [`AdesError`] if any step fails.
@@ -50,18 +60,20 @@ where
 /// # Example
 ///
 /// ```no_run
-/// use ades::{pades, signer::SoftSigner, tsp::TspClient, ocsp::OcspClient};
+/// use ades::{pades, signer::SoftSigner, tsp::TspClient, ocsp::OcspClient, Certificate};
 ///
+/// let issuer = Certificate::from_der(&std::fs::read("issuer.der").unwrap()).unwrap();
 /// let signer = SoftSigner::generate(2048).unwrap();
 /// let tsa = TspClient::new("https://freetsa.org/tsr");
 /// let ocsp = OcspClient::new();
 /// let pdf = std::fs::read("document.pdf").unwrap();
-/// let signed = pades::sign_lt(&pdf, &signer, &tsa, &ocsp).unwrap();
+/// let signed = pades::sign_lt(&pdf, &signer, &issuer, &tsa, &ocsp).unwrap();
 /// ```
 #[cfg(all(feature = "pades", feature = "tsp", feature = "ocsp"))]
 pub fn sign_lt<S>(
     pdf: &[u8],
     signer: &S,
+    issuer: &crate::Certificate,
     tsa: &TspClient,
     ocsp: &crate::ocsp::OcspClient,
 ) -> Result<Vec<u8>, AdesError>
@@ -70,17 +82,15 @@ where
     S::Error: std::error::Error + Send + Sync + 'static,
 {
     let bt_pdf = sign_t(pdf, signer, tsa)?;
-    let cms_der = extract_cms_from_pdf(&bt_pdf)?;
-
     let cert = signer.certificate();
-    let ocsp_resp = match ocsp.raw_response(cert, cert) {
-        Ok(r) => r,
-        Err(AdesError::Ocsp(_)) => return Ok(bt_pdf),
-        Err(e) => return Err(e),
+    let tst = levels::signature_timestamp(&extract_cms_from_pdf(&bt_pdf)?)?;
+    let Some(ocsp_responses) =
+        crate::validation_data::collect_ocsp_responses(cert, issuer, &tst, ocsp)?
+    else {
+        return Ok(bt_pdf);
     };
 
-    let lt_cms = levels::add_revocation_values(&cms_der, &ocsp_resp)?;
-    replace_cms_in_pdf(bt_pdf, &lt_cms)
+    super::dss::append_dss(bt_pdf, &[cert.to_der(), issuer.to_der()], &ocsp_responses)
 }
 
 // ---------------------------------------------------------------------------

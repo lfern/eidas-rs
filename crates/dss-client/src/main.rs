@@ -48,6 +48,9 @@ use std::{env, fs, path::Path, process};
 
 const FREETSA_URL: &str = ades::tsp::client::FREETSA_URL;
 
+/// TSA local que levanta `test-pki.sh`, usada por los comandos sign-*-lt.
+const LOCAL_TSA_URL: &str = "http://127.0.0.1:2563/";
+
 const DSS_BASE_URL: &str =
     "https://ec.europa.eu/digital-building-blocks/DSS/webapp-demo/services/rest";
 
@@ -272,15 +275,47 @@ fn usage(prog: &str) {
     );
     eprintln!("  {prog} [--no-trust] sign-xades-bb [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-xades-t [original.txt]");
-    eprintln!("  {prog} [--no-trust] sign-xades-lt [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-jades-bb [original.txt]");
     eprintln!("  {prog} [--no-trust] sign-jades-t [original.txt]");
-    eprintln!("  {prog} [--no-trust] sign-jades-lt [original.txt]");
+    eprintln!("  {prog} [--no-trust] sign-(cades|xades|jades)-lt <cert.pem> <clave.pem> <emisor.pem> [original.txt]");
+    eprintln!(
+        "  {prog} [--no-trust] sign-pades-lt <cert.pem> <clave.pem> <emisor.pem> <documento.pdf>"
+    );
     eprintln!();
     eprintln!("  --no-trust  ignora cadena de confianza (para certs de test/autofirmados)");
     eprintln!();
     eprintln!("Los subcomandos sign-* generan la firma en memoria y la envían a DSS.");
+    eprintln!(
+        "sign-*-lt usa la CA, el OCSP y la TSA locales de test-pki.sh (TSA_URL para otra TSA)."
+    );
     eprintln!("sign-pkcs11-* usa un token PKCS#11 (DNIe, HSM, SoftHSM2) para firmar.");
+}
+
+/// Carga un firmante RSA (clave PKCS#8) y el certificado de su emisor desde PEM.
+///
+/// B-LT necesita un certificado con URL OCSP en AIA; `test-pki.sh` genera uno.
+fn load_chain(
+    cert: &str,
+    key: &str,
+    issuer: &str,
+) -> Result<(SoftSigner, ades::Certificate), Box<dyn std::error::Error>> {
+    use rsa::pkcs8::DecodePrivateKey;
+
+    let key = rsa::RsaPrivateKey::from_pkcs8_pem(&fs::read_to_string(key)?)?;
+    let signer = SoftSigner::from_parts(key, &read_pem_cert(cert)?, ades::DigestAlgorithm::Sha256)?;
+    let issuer = ades::Certificate::from_der(&read_pem_cert(issuer)?)?;
+    Ok((signer, issuer))
+}
+
+fn read_pem_cert(path: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let pem = fs::read_to_string(path)?;
+    let body: String = pem
+        .lines()
+        .skip_while(|l| !l.starts_with("-----BEGIN CERTIFICATE"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("-----END"))
+        .collect();
+    Ok(STANDARD.decode(body)?)
 }
 
 fn main() {
@@ -652,32 +687,6 @@ fn main() {
 
             client.validate_xades(&signed, "signed.xml")
         }
-        "sign-xades-lt" => {
-            let data: Vec<u8> = match positional.get(1) {
-                Some(path) => fs::read(path).unwrap_or_else(|e| {
-                    eprintln!("No se puede leer {path}: {e}");
-                    process::exit(1);
-                }),
-                None => b"hello world xades-lt".to_vec(),
-            };
-
-            eprintln!("[sign-xades-lt] generando clave RSA 2048…");
-            let signer = SoftSigner::generate(2048).unwrap_or_else(|e| {
-                eprintln!("Error generando clave: {e}");
-                process::exit(1);
-            });
-            let tsa = TspClient::new(FREETSA_URL);
-            let ocsp = ades::ocsp::OcspClient::new();
-
-            eprintln!("[sign-xades-lt] firmando + timestamp + OCSP…");
-            let signed = xades::sign_lt(&data, &signer, &tsa, &ocsp).unwrap_or_else(|e| {
-                eprintln!("Error firmando: {e}");
-                process::exit(1);
-            });
-            eprintln!("[sign-xades-lt] {} bytes — enviando a DSS…", signed.len());
-
-            client.validate_xades(&signed, "signed.xml")
-        }
         "sign-jades-bb" => {
             let data: Vec<u8> = match positional.get(1) {
                 Some(path) => fs::read(path).unwrap_or_else(|e| {
@@ -727,31 +736,54 @@ fn main() {
 
             client.validate_jades(&signed, "signed.json")
         }
-        "sign-jades-lt" => {
-            let data: Vec<u8> = match positional.get(1) {
+        cmd @ ("sign-cades-lt" | "sign-pades-lt" | "sign-xades-lt" | "sign-jades-lt") => {
+            let (signer, issuer) = match positional.get(1..4) {
+                Some([cert, key, issuer]) => load_chain(cert, key, issuer).unwrap_or_else(|e| {
+                    eprintln!("Error cargando certificados: {e}");
+                    process::exit(1);
+                }),
+                _ => {
+                    usage(prog);
+                    process::exit(1);
+                }
+            };
+            let data = match positional.get(4) {
                 Some(path) => fs::read(path).unwrap_or_else(|e| {
                     eprintln!("No se puede leer {path}: {e}");
                     process::exit(1);
                 }),
-                None => b"hello world jades-lt".to_vec(),
+                None if cmd == "sign-pades-lt" => {
+                    eprintln!("sign-pades-lt requiere un fichero PDF");
+                    process::exit(1);
+                }
+                None => b"hello world b-lt".to_vec(),
             };
-
-            eprintln!("[sign-jades-lt] generando clave RSA 2048…");
-            let signer = SoftSigner::generate(2048).unwrap_or_else(|e| {
-                eprintln!("Error generando clave: {e}");
-                process::exit(1);
-            });
-            let tsa = TspClient::new(FREETSA_URL);
+            // FreeTSA no sirve para B-LT (ver test-pki.sh)
+            let tsa_url = env::var("TSA_URL").unwrap_or_else(|_| LOCAL_TSA_URL.to_owned());
+            let tsa = TspClient::new(&tsa_url);
             let ocsp = ades::ocsp::OcspClient::new();
 
-            eprintln!("[sign-jades-lt] firmando + timestamp + OCSP…");
-            let signed = jades::sign_lt(&data, &signer, &tsa, &ocsp).unwrap_or_else(|e| {
+            eprintln!("[{cmd}] firmando + timestamp + OCSP…");
+            let signed = match cmd {
+                "sign-cades-lt" => cades::sign_lt(&data, &signer, &issuer, &tsa, &ocsp),
+                "sign-pades-lt" => pades::sign_lt(&data, &signer, &issuer, &tsa, &ocsp),
+                "sign-xades-lt" => xades::sign_lt(&data, &signer, &issuer, &tsa, &ocsp),
+                _ => jades::sign_lt(&data, &signer, &issuer, &tsa, &ocsp),
+            }
+            .unwrap_or_else(|e| {
                 eprintln!("Error firmando: {e}");
                 process::exit(1);
             });
-            eprintln!("[sign-jades-lt] {} bytes — enviando a DSS…", signed.len());
+            eprintln!("[{cmd}] {} bytes — enviando a DSS…", signed.len());
 
-            client.validate_jades(&signed, "signed.json")
+            match cmd {
+                "sign-cades-lt" => {
+                    client.validate_cades(&signed, "signed.p7s", Some((&data, "original.bin")))
+                }
+                "sign-pades-lt" => client.validate_pades(&signed, "signed.pdf"),
+                "sign-xades-lt" => client.validate_xades(&signed, "signed.xml"),
+                _ => client.validate_jades(&signed, "signed.json"),
+            }
         }
         "debug-jades-reference" => {
             // Obtiene una firma JAdES-BASELINE-B de referencia desde la API de DSS

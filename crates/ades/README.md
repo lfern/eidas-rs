@@ -20,7 +20,11 @@ All signature formats are validated by the [EU DSS validator](https://dss.nowina
 
 - **B-B** — baseline signature with embedded certificate
 - **B-T** — adds an RFC 3161 timestamp from a TSA
-- **B-LT** — adds OCSP revocation data
+- **B-LT** — adds the issuer certificate and OCSP revocation data
+
+`sign_lt` needs OCSP for both the signing certificate and the TSA certificate. CRLs are not
+supported. FreeTSA cannot reach B-LT, because DSS also asks for the revocation status of its OCSP
+responder. If the signing certificate has no OCSP URL, `sign_lt` returns a B-T signature.
 
 ## Quick start
 

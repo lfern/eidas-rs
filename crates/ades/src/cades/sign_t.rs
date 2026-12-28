@@ -42,6 +42,13 @@ where
 
 /// Produces a CAdES B-LT signature: B-T + embedded revocation data (OCSP).
 ///
+/// `issuer` is the certificate that issued the signing certificate. It is needed
+/// to build the OCSP request and is embedded in the signature.
+///
+/// If the signing certificate has no OCSP URL and `ocsp` has no explicit one
+/// (e.g. self-signed test certs), returns B-T without revocation data. Any
+/// other OCSP failure, including a revoked certificate, is an error.
+///
 /// # Errors
 ///
 /// Returns [`AdesError`] if any step fails.
@@ -49,17 +56,19 @@ where
 /// # Example
 ///
 /// ```no_run
-/// use ades::{cades, signer::SoftSigner, tsp::TspClient, ocsp::OcspClient};
+/// use ades::{cades, signer::SoftSigner, tsp::TspClient, ocsp::OcspClient, Certificate};
 ///
+/// let issuer = Certificate::from_der(&std::fs::read("issuer.der").unwrap()).unwrap();
 /// let signer = SoftSigner::generate(2048).unwrap();
 /// let tsa = TspClient::new("https://freetsa.org/tsr");
 /// let ocsp = OcspClient::new();
-/// let signed = cades::sign_lt(b"hello world", &signer, &tsa, &ocsp).unwrap();
+/// let signed = cades::sign_lt(b"hello world", &signer, &issuer, &tsa, &ocsp).unwrap();
 /// ```
 #[cfg(all(feature = "cades", feature = "tsp", feature = "ocsp"))]
 pub fn sign_lt<S>(
     data: &[u8],
     signer: &S,
+    issuer: &crate::Certificate,
     tsa: &TspClient,
     ocsp: &crate::ocsp::OcspClient,
 ) -> Result<Vec<u8>, AdesError>
@@ -70,21 +79,16 @@ where
     // 1. B-T
     let bt = sign_t(data, signer, tsa)?;
 
-    // 2. Check revocation status and get raw OCSP response bytes.
-    //    For self-signed certs (no AIA), we skip revocation embedding.
-    //    Production certs with AIA will trigger a real OCSP request.
-    let cert = signer.certificate();
-    let ocsp_resp = match ocsp.raw_response(cert, cert) {
-        Ok(resp) => resp,
-        Err(AdesError::Ocsp(_)) => {
-            // No AIA or OCSP unavailable — still return B-T (acceptable for test certs)
-            return Ok(bt);
-        }
-        Err(e) => return Err(e),
+    // 2. Query revocation after the timestamp, so the responses are newer than it
+    let tst = levels::signature_timestamp(&bt)?;
+    let Some(ocsp_responses) =
+        crate::validation_data::collect_ocsp_responses(signer.certificate(), issuer, &tst, ocsp)?
+    else {
+        return Ok(bt);
     };
 
-    // 3. Embed revocation data
-    levels::add_revocation_values(&bt, &ocsp_resp)
+    // 3. Embed the issuer certificate and the OCSP responses
+    levels::add_validation_data(&bt, std::slice::from_ref(issuer), &ocsp_responses)
 }
 
 /// Extracts the raw `SignatureValue` bytes from a CMS `ContentInfo`.

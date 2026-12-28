@@ -337,6 +337,7 @@ version = "0.1.0"
 dependencies = [
  "ades-rs",
  "base64",
+ "rsa",
  "serde_json",
  "sha2",
  "ureq",

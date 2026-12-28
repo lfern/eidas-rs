@@ -107,7 +107,8 @@ where
     let page_obj_bytes = updated_page_obj_bytes(first_page_id, page_dict, &annots);
 
     // Updated catalog (with /AcroForm)
-    let catalog_obj_bytes = updated_catalog_obj_bytes(catalog_id, catalog_dict, acroform_id);
+    let catalog_obj_bytes =
+        updated_catalog_obj_bytes(catalog_id, catalog_dict, "AcroForm", acroform_id);
 
     // --- Assemble incremental update, tracking offsets for xref ---
 
@@ -246,7 +247,7 @@ where
     };
     use const_oid::ObjectIdentifier;
     use der::{
-        asn1::{OctetString, SetOfVec, UtcTime},
+        asn1::{OctetString, SetOfVec},
         Any, Decode, Encode,
     };
     use spki::AlgorithmIdentifierOwned;
@@ -257,31 +258,18 @@ where
     const ID_CONTENT_TYPE: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.3");
     const ID_MESSAGE_DIGEST: ObjectIdentifier =
         ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.4");
-    const ID_SIGNING_TIME: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.5");
     const ID_AA_SIGNING_CERT_V2: ObjectIdentifier =
         ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.2.47");
 
     let cert = signer.certificate();
 
-    // Signed attributes — identical to CAdES B-B
+    // Signed attributes — as in CAdES B-B, but without signing-time: in PAdES the
+    // claimed time is the /M entry of the signature dictionary (ETSI EN 319 142-1).
     let content_type_attr = Attribute {
         oid: ID_CONTENT_TYPE,
         values: {
             let mut set = SetOfVec::<Any>::new();
             set.insert(Any::encode_from(&ID_DATA)?)?;
-            set
-        },
-    };
-
-    let now_duration = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| AdesError::NotImplemented("system time before unix epoch"))?;
-    let signing_time = UtcTime::from_unix_duration(now_duration)?;
-    let signing_time_attr = Attribute {
-        oid: ID_SIGNING_TIME,
-        values: {
-            let mut set = SetOfVec::<Any>::new();
-            set.insert(Any::encode_from(&signing_time)?)?;
             set
         },
     };
@@ -308,7 +296,6 @@ where
 
     let mut signed_attrs = SetOfVec::<Attribute>::new();
     signed_attrs.insert(content_type_attr)?;
-    signed_attrs.insert(signing_time_attr)?;
     signed_attrs.insert(message_digest_attr)?;
     signed_attrs.insert(signing_cert_attr)?;
 
@@ -473,17 +460,19 @@ fn updated_page_obj_bytes(
     .into_bytes()
 }
 
-fn updated_catalog_obj_bytes(
+/// Re-emits the catalog with `/{key}` set to a reference to `target_id`.
+pub(super) fn updated_catalog_obj_bytes(
     id: (u32, u16),
     catalog: &lopdf::Dictionary,
-    acroform_id: u32,
+    key: &str,
+    target_id: u32,
 ) -> Vec<u8> {
     let mut dict_lines: Vec<String> = catalog
         .iter()
-        .filter(|(k, _)| k.as_slice() != b"AcroForm")
+        .filter(|(k, _)| k.as_slice() != key.as_bytes())
         .map(|(k, v)| format!("/{} {}", String::from_utf8_lossy(k), pdf_obj_str(v)))
         .collect();
-    dict_lines.push(format!("/AcroForm {acroform_id} 0 R"));
+    dict_lines.push(format!("/{key} {target_id} 0 R"));
 
     format!(
         "{} 0 obj\n<<\n{}\n>>\nendobj\n",
@@ -497,7 +486,7 @@ fn updated_catalog_obj_bytes(
 // xref helpers
 // ---------------------------------------------------------------------------
 
-fn write_xref_sections(out: &mut Vec<u8>, entries: &[(u32, usize)]) {
+pub(super) fn write_xref_sections(out: &mut Vec<u8>, entries: &[(u32, usize)]) {
     if entries.is_empty() {
         return;
     }
@@ -609,6 +598,28 @@ fn pdf_obj_str(obj: &lopdf::Object) -> String {
         }
         Object::Reference((n, g)) => format!("{n} {g} R"),
         Object::Null => "null".to_string(),
-        Object::Dictionary(_) | Object::Stream(_) => "<<>>".to_string(), // not expected inline
+        Object::Dictionary(d) => {
+            let entries: Vec<String> = d
+                .iter()
+                .map(|(k, v)| format!("/{} {}", String::from_utf8_lossy(k), pdf_obj_str(v)))
+                .collect();
+            format!("<<{}>>", entries.join(" "))
+        }
+        Object::Stream(_) => "<<>>".to_string(), // streams are never inline
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_dictionaries_are_preserved() {
+        let mut fonts = lopdf::Dictionary::new();
+        fonts.set("F1", lopdf::Object::Reference((5, 0)));
+        let mut resources = lopdf::Dictionary::new();
+        resources.set("Font", fonts);
+        let rendered = pdf_obj_str(&lopdf::Object::Dictionary(resources));
+        assert_eq!(rendered, "<</Font <</F1 5 0 R>>>>");
     }
 }

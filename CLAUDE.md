@@ -98,9 +98,19 @@ Si DSS lo acepta → correcto. Si no → no importa lo que diga nuestro propio v
 - Validar CAdES: `cargo run -p dss-client -- --no-trust cades cades_bt_test.p7s`
 
 **M5c: XAdES B-LT ✅**
-- `sign_lt` en `src/xades/sign_t.rs` — B-LT con OCSP; degrada silenciosamente a B-T si el cert no tiene URL OCSP (certs de test autofirmados)
-- `sign-xades-lt` en `dss-client` — valida contra DSS (resultado: XAdES-BASELINE-T con certs de test)
+- `sign_lt` en `src/xades/sign_t.rs` — B-LT con OCSP; devuelve B-T solo si el cert no tiene URL OCSP (certs de test autofirmados)
 - Test: `cargo test --features "cades,pades,soft,tsp,ocsp,xades" --test xades_blt -- --ignored`
+
+**B-LT en los cuatro formatos (corregido tras 0.2.0, sin publicar)**
+- `sign_lt` recibe el certificado del emisor; cualquier fallo OCSP o cert revocado es error, no degrada a B-T
+- `src/validation_data.rs` pide OCSP para el firmante **y** para la TSA (DSS exige ambos)
+- CAdES: `SignedData.crls` (RFC 5940), nunca `id-aa-ets-revocationValues`; PAdES: diccionario `/DSS` (`src/pades/dss.rs`)
+- PAdES no lleva `signing-time` en el CMS (la fecha va en `/M`); con él, DSS daba `PAdES-BES`
+- FreeTSA no llega a LT (su certificado OCSP no tiene `ocsp-nocheck`): usar la PKI local
+- DSS valida los cuatro como `*-BASELINE-LT / TOTAL_PASSED`
+- Validar: `crates/dss-client/test-pki.sh /tmp/ades-pki` y, en otra terminal,
+  `cargo run -p dss-client -- --no-trust sign-cades-lt /tmp/ades-pki/leaf.pem /tmp/ades-pki/leaf.key /tmp/ades-pki/issuer.pem`
+- Tests offline: `cargo test --all-features --test blt`
 
 **M6: JAdES ✅ (B-B ✅, B-T ✅, B-LT ✅)**
 - `src/jades/sign.rs` — JAdES B-B: JWS JSON Serialization (general form, `signatures` array)
@@ -110,7 +120,7 @@ Si DSS lo acepta → correcto. Si no → no importa lo que diga nuestro propio v
 - Unprotected header: `etsiU: []` para B-B; `etsiU: [base64url(sigTst_json)]` para B-T
 - Encoding doble: elemento etsiU = `base64url(JSON_string)`; `val` interno = `standard_base64(DER)`
 - Imprint para sigTst: SHA-256 del **string base64url** de la firma (no bytes raw) — requisito DSS
-- B-LT: `etsiU → [sigTst, rVals → ocspVals]`; degrada a B-T si cert sin URL OCSP
+- B-LT: `etsiU → [sigTst, xVals, rVals → ocspVals]`; degrada a B-T si cert sin URL OCSP
 - DSS valida B-B como `JAdES-BASELINE-B / TOTAL_PASSED`
 - DSS valida B-T como `JAdES-BASELINE-T / TOTAL_PASSED` (sin warnings)
 - Validar B-B: `cargo run -p dss-client -- --no-trust sign-jades-bb`

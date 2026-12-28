@@ -15,4 +15,6 @@ ureq = { version = "2", features = ["json"] }
 serde_json = "1"
 base64 = "0.22"
 sha2 = "0.10"
+# PKCS#8 key loading for the sign-*-lt commands
+rsa = "0.9"
 ades-rs = { path = "../ades", features = ["cades", "pades", "soft", "tsp", "ocsp", "pkcs11", "xades", "jades"] }

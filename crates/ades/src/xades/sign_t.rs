@@ -38,12 +38,17 @@ where
 
 /// Produces an XAdES B-LT signature: B-T plus embedded OCSP revocation data.
 ///
-/// Revocation values are placed in `<xades:UnsignedSignatureProperties>` /
-/// `<xades:RevocationValues>` / `<xades:OCSPValues>` /
-/// `<xades:EncapsulatedOCSPValue>`.
+/// The issuer certificate is placed in `<xades:CertificateValues>` and the OCSP
+/// responses in `<xades:RevocationValues>` / `<xades:OCSPValues>` /
+/// `<xades:EncapsulatedOCSPValue>`, both under
+/// `<xades:UnsignedSignatureProperties>`.
 ///
-/// If the signing certificate has no OCSP URL (e.g. self-signed test certs),
-/// the function silently returns B-T without revocation data.
+/// `issuer` is the certificate that issued the signing certificate. It is needed
+/// to build the OCSP request and is embedded in the signature.
+///
+/// If the signing certificate has no OCSP URL and `ocsp` has no explicit one
+/// (e.g. self-signed test certs), returns B-T without revocation data. Any
+/// other OCSP failure, including a revoked certificate, is an error.
 ///
 /// # Errors
 ///
@@ -52,17 +57,19 @@ where
 /// # Example
 ///
 /// ```no_run
-/// use ades::{xades, signer::SoftSigner, tsp::TspClient, ocsp::OcspClient};
+/// use ades::{xades, signer::SoftSigner, tsp::TspClient, ocsp::OcspClient, Certificate};
 ///
+/// let issuer = Certificate::from_der(&std::fs::read("issuer.der").unwrap()).unwrap();
 /// let signer = SoftSigner::generate(2048).unwrap();
 /// let tsa = TspClient::new("https://freetsa.org/tsr");
 /// let ocsp = OcspClient::new();
-/// let xml = xades::sign_lt(b"hello world", &signer, &tsa, &ocsp).unwrap();
+/// let xml = xades::sign_lt(b"hello world", &signer, &issuer, &tsa, &ocsp).unwrap();
 /// ```
 #[cfg(all(feature = "xades", feature = "tsp", feature = "ocsp"))]
 pub fn sign_lt<S>(
     data: &[u8],
     signer: &S,
+    issuer: &crate::Certificate,
     tsa: &TspClient,
     ocsp: &crate::ocsp::OcspClient,
 ) -> Result<Vec<u8>, AdesError>
@@ -72,14 +79,14 @@ where
 {
     let bt_bytes = sign_t(data, signer, tsa)?;
 
-    let cert = signer.certificate();
-    let ocsp_resp = match ocsp.raw_response(cert, cert) {
-        Ok(resp) => resp,
-        Err(AdesError::Ocsp(_)) => return Ok(bt_bytes),
-        Err(e) => return Err(e),
+    let tst = extract_timestamp(&bt_bytes)?;
+    let Some(ocsp_responses) =
+        crate::validation_data::collect_ocsp_responses(signer.certificate(), issuer, &tst, ocsp)?
+    else {
+        return Ok(bt_bytes);
     };
 
-    add_revocation_values(bt_bytes, &ocsp_resp)
+    add_validation_data(bt_bytes, issuer.to_der(), &ocsp_responses)
 }
 
 // ---------------------------------------------------------------------------
@@ -132,15 +139,29 @@ fn add_signature_timestamp(xml_bytes: Vec<u8>, tsa: &TspClient) -> Result<Vec<u8
 }
 
 #[cfg(all(feature = "tsp", feature = "ocsp"))]
-fn add_revocation_values(xml_bytes: Vec<u8>, ocsp_resp: &[u8]) -> Result<Vec<u8>, AdesError> {
+fn add_validation_data(
+    xml_bytes: Vec<u8>,
+    issuer_der: &[u8],
+    ocsp_responses: &[Vec<u8>],
+) -> Result<Vec<u8>, AdesError> {
     let xml = String::from_utf8(xml_bytes)
         .map_err(|_| AdesError::NotImplemented("XAdES: XML is not valid UTF-8"))?;
 
-    let ocsp_b64 = Base64::encode_string(ocsp_resp);
-    let revocation = format!(
-        "<xades:RevocationValues>\
+    let issuer_b64 = Base64::encode_string(issuer_der);
+    let ocsp_values: String = ocsp_responses
+        .iter()
+        .map(|response| {
+            let b64 = Base64::encode_string(response);
+            format!("<xades:EncapsulatedOCSPValue>{b64}</xades:EncapsulatedOCSPValue>")
+        })
+        .collect();
+    let validation_data = format!(
+        "<xades:CertificateValues>\
+<xades:EncapsulatedX509Certificate>{issuer_b64}</xades:EncapsulatedX509Certificate>\
+</xades:CertificateValues>\
+<xades:RevocationValues>\
 <xades:OCSPValues>\
-<xades:EncapsulatedOCSPValue>{ocsp_b64}</xades:EncapsulatedOCSPValue>\
+{ocsp_values}\
 </xades:OCSPValues>\
 </xades:RevocationValues>"
     );
@@ -150,14 +171,26 @@ fn add_revocation_values(xml_bytes: Vec<u8>, ocsp_resp: &[u8]) -> Result<Vec<u8>
         "XAdES: </xades:UnsignedSignatureProperties> not found — is this a B-T signature?",
     ))?;
 
-    let mut result = String::with_capacity(xml.len() + revocation.len() + 2);
+    let mut result = String::with_capacity(xml.len() + validation_data.len() + 2);
     result.push_str(&xml[..pos]);
     result.push('\n');
-    result.push_str(&revocation);
+    result.push_str(&validation_data);
     result.push('\n');
     result.push_str(&xml[pos..]);
 
     Ok(result.into_bytes())
+}
+
+/// Extracts the DER `TimeStampToken` from a B-T signature.
+#[cfg(all(feature = "tsp", feature = "ocsp"))]
+fn extract_timestamp(xml_bytes: &[u8]) -> Result<Vec<u8>, AdesError> {
+    std::str::from_utf8(xml_bytes)
+        .ok()
+        .and_then(|xml| extract_element_text(xml, "xades:EncapsulatedTimeStamp"))
+        .and_then(|b64| Base64::decode_vec(b64).ok())
+        .ok_or(AdesError::NotImplemented(
+            "XAdES: <xades:EncapsulatedTimeStamp> not found",
+        ))
 }
 
 fn extract_element_text<'a>(xml: &'a str, element: &str) -> Option<&'a str> {

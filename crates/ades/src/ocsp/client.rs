@@ -78,7 +78,8 @@ impl OcspClient {
     }
 
     /// Like [`check`](Self::check) but returns the raw `OCSPResponse` DER bytes
-    /// for embedding in a B-LT signature (`id-aa-ets-revocationValues`).
+    /// for embedding in a B-LT signature
+    /// (see [`add_validation_data`](crate::levels::add_validation_data)).
     ///
     /// # Errors
     ///
@@ -95,6 +96,47 @@ impl OcspClient {
         };
         let req_der = build_ocsp_req(cert.inner(), issuer.inner())?;
         self.post(&url, &req_der)
+    }
+
+    /// Whether there is a responder to ask about `cert`: an explicit URL or its AIA.
+    #[cfg(feature = "tsp")]
+    pub(crate) fn has_responder(&self, cert: &Certificate) -> bool {
+        self.url_override.is_some() || extract_ocsp_url(cert.inner()).is_some()
+    }
+
+    /// Like [`raw_response`](Self::raw_response), but fails unless the
+    /// certificate is reported as good.
+    #[cfg(feature = "tsp")]
+    pub(crate) fn good_response(
+        &self,
+        cert: &Certificate,
+        issuer: &Certificate,
+    ) -> Result<Vec<u8>, AdesError> {
+        let resp_der = self.raw_response(cert, issuer)?;
+        match parse_ocsp_resp(&resp_der)? {
+            OcspStatus::Good => Ok(resp_der),
+            status => Err(AdesError::Ocsp(format!(
+                "status of certificate \"{}\" is {status:?}, expected Good",
+                cert.inner().tbs_certificate.subject
+            ))),
+        }
+    }
+
+    /// Same as [`good_response`](Self::good_response) for a TSA certificate.
+    ///
+    /// The TSA usually belongs to another PKI, so its own AIA URL wins over the
+    /// explicit one, which is only a fallback.
+    #[cfg(feature = "tsp")]
+    pub(crate) fn good_tsa_response(
+        &self,
+        cert: &Certificate,
+        issuer: &Certificate,
+    ) -> Result<Vec<u8>, AdesError> {
+        if extract_ocsp_url(cert.inner()).is_some() {
+            Self::new().good_response(cert, issuer)
+        } else {
+            self.good_response(cert, issuer)
+        }
     }
 
     fn post(&self, url: &str, req_der: &[u8]) -> Result<Vec<u8>, AdesError> {

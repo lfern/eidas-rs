@@ -8,6 +8,10 @@
 /// PAdES B-B signing.
 pub mod sign;
 
+/// Document Security Store (`/DSS`) for B-LT.
+#[cfg(all(feature = "tsp", feature = "ocsp"))]
+mod dss;
+
 /// PAdES B-T and B-LT signing.
 #[cfg(all(feature = "pades", feature = "tsp"))]
 pub mod sign_t;
