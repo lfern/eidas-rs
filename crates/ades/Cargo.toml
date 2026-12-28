@@ -11,6 +11,10 @@ categories = ["cryptography", "encoding"]
 documentation = "https://docs.rs/ades-rs"
 readme = "README.md"
 
+# Without this, docs.rs only shows the default features (no XAdES, JAdES, TSP...)
+[package.metadata.docs.rs]
+all-features = true
+
 [lib]
 name = "ades"
 

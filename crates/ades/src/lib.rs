@@ -6,10 +6,21 @@
 //!
 //! ## Supported formats
 //!
-//! | Format | Level | Status |
-//! |--------|-------|--------|
-//! | CAdES  | B-B   | M1 — in development |
-//! | PAdES  | B-B   | M2 — planned |
+//! | Format | Feature           | B-B | B-T | B-LT |
+//! |--------|-------------------|-----|-----|------|
+//! | CAdES  | `cades` (default) | yes | yes | yes  |
+//! | PAdES  | `pades` (default) | yes | yes | yes  |
+//! | XAdES  | `xades`           | yes | yes | yes  |
+//! | JAdES  | `jades`           | yes | yes | yes  |
+//!
+//! Each format module has one function per level:
+//!
+//! - `sign` (B-B): baseline signature with the signing certificate embedded.
+//! - `sign_t` (B-T): adds an RFC 3161 timestamp. Needs the `tsp` feature.
+//! - `sign_lt` (B-LT): adds the issuer certificate and OCSP revocation data.
+//!   Needs the `tsp` and `ocsp` features.
+//!
+//! The `pkcs11` feature adds a signer for hardware tokens (DNIe, HSM).
 //!
 //! ## RustCrypto compatibility
 //!

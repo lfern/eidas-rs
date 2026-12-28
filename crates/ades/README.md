@@ -30,7 +30,7 @@ responder. If the signing certificate has no OCSP URL, `sign_lt` returns a B-T s
 
 ```toml
 [dependencies]
-ades-rs = "0.1"
+ades-rs = "0.3"
 ```
 
 ```rust
