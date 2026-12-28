@@ -101,7 +101,7 @@ Si DSS lo acepta → correcto. Si no → no importa lo que diga nuestro propio v
 - `sign_lt` en `src/xades/sign_t.rs` — B-LT con OCSP; devuelve B-T solo si el cert no tiene URL OCSP (certs de test autofirmados)
 - Test: `cargo test --features "cades,pades,soft,tsp,ocsp,xades" --test xades_blt -- --ignored`
 
-**B-LT en los cuatro formatos (corregido tras 0.2.0, sin publicar)**
+**B-LT en los cuatro formatos (corregido en 0.3.0)**
 - `sign_lt` recibe el certificado del emisor; cualquier fallo OCSP o cert revocado es error, no degrada a B-T
 - `src/validation_data.rs` pide OCSP para el firmante **y** para la TSA (DSS exige ambos)
 - CAdES: `SignedData.crls` (RFC 5940), nunca `id-aa-ets-revocationValues`; PAdES: diccionario `/DSS` (`src/pades/dss.rs`)
