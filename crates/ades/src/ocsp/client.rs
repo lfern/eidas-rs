@@ -99,14 +99,20 @@ impl OcspClient {
     }
 
     /// Whether there is a responder to ask about `cert`: an explicit URL or its AIA.
-    #[cfg(feature = "tsp")]
+    #[cfg(all(
+        feature = "tsp",
+        any(feature = "cades", feature = "xades", feature = "jades")
+    ))]
     pub(crate) fn has_responder(&self, cert: &Certificate) -> bool {
         self.url_override.is_some() || extract_ocsp_url(cert.inner()).is_some()
     }
 
     /// Like [`raw_response`](Self::raw_response), but fails unless the
     /// certificate is reported as good.
-    #[cfg(feature = "tsp")]
+    #[cfg(all(
+        feature = "tsp",
+        any(feature = "cades", feature = "xades", feature = "jades")
+    ))]
     pub(crate) fn good_response(
         &self,
         cert: &Certificate,
@@ -126,7 +132,10 @@ impl OcspClient {
     ///
     /// The TSA usually belongs to another PKI, so its own AIA URL wins over the
     /// explicit one, which is only a fallback.
-    #[cfg(feature = "tsp")]
+    #[cfg(all(
+        feature = "tsp",
+        any(feature = "cades", feature = "xades", feature = "jades")
+    ))]
     pub(crate) fn good_tsa_response(
         &self,
         cert: &Certificate,

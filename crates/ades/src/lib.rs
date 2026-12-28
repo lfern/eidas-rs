@@ -57,7 +57,11 @@ pub mod ocsp;
 /// AdES signature level upgrades (B-T, B-LT, B-LTA).
 pub mod levels;
 
-#[cfg(all(feature = "tsp", feature = "ocsp"))]
+#[cfg(all(
+    feature = "tsp",
+    feature = "ocsp",
+    any(feature = "cades", feature = "xades", feature = "jades")
+))]
 mod validation_data;
 
 /// PKCS#11 signing backend (DNIe, smart cards, HSMs).
