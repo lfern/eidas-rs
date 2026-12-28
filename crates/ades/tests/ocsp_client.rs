@@ -1,19 +1,21 @@
 /// OCSP client integration test.
 ///
-/// Downloads the certificate chain from google.com via TLS and checks
+/// Downloads the certificate chain from digicert.com via TLS and checks
 /// revocation status of the leaf cert against its OCSP responder.
+///
+/// The host must use a CA that still runs OCSP; many (e.g. Google) have dropped it.
 ///
 /// Run with: `cargo test --features ocsp -- ocsp`
 #[cfg(feature = "ocsp")]
 #[test]
-fn ocsp_check_google_cert() {
+fn ocsp_check_digicert_cert() {
     use ades::{ocsp::OcspClient, Certificate};
 
-    // Fetch the Google leaf cert and its issuer via TLS handshake.
+    // Fetch the DigiCert leaf cert and its issuer via TLS handshake.
     // ureq exposes the peer certificate chain when the request succeeds.
     // We use rustls-native-certs-backed ureq to get the real chain.
-    let (leaf_der, issuer_der) = fetch_cert_chain("www.google.com", 443)
-        .expect("failed to fetch certificate chain from www.google.com");
+    let (leaf_der, issuer_der) = fetch_cert_chain("www.digicert.com", 443)
+        .expect("failed to fetch certificate chain from www.digicert.com");
 
     let cert = Certificate::from_der(&leaf_der).expect("leaf cert parse failed");
     let issuer = Certificate::from_der(&issuer_der).expect("issuer cert parse failed");
@@ -28,7 +30,7 @@ fn ocsp_check_google_cert() {
     assert_eq!(
         status,
         ades::ocsp::OcspStatus::Good,
-        "Google cert should be Good"
+        "DigiCert cert should be Good"
     );
 }
 
@@ -68,7 +70,7 @@ fn fetch_cert_chain(host: &str, port: u16) -> Result<(Vec<u8>, Vec<u8>), String>
     let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
 
     // Send a minimal HTTP request to force the handshake
-    tls.write_all(b"GET / HTTP/1.0\r\nHost: www.google.com\r\n\r\n")
+    tls.write_all(b"GET / HTTP/1.0\r\nHost: www.digicert.com\r\n\r\n")
         .map_err(|e| e.to_string())?;
     let mut _buf = vec![0u8; 1024];
     let _ = tls.read(&mut _buf);

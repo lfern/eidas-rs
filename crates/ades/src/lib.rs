@@ -31,6 +31,7 @@
 /// X.509 certificate wrapper.
 pub mod certificate;
 /// Shared CMS/PKCS#7 utilities (signature algorithm derivation).
+#[cfg(any(feature = "cades", feature = "pades"))]
 pub(crate) mod cms;
 /// Digest algorithm abstractions.
 pub mod digest;
